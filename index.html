@@ -1,0 +1,116 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#080a10">
+<title>VELO SPEED</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080a10;color:#f5f7fb;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;text-align:center;min-height:100vh}
+header{padding:30px 20px 10px;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:21px;font-weight:800;letter-spacing:2px}
+.status{font-size:12px;color:#929aaa}
+main{padding:25px 20px}
+.speedbox{margin:20px auto 28px;width:290px;height:290px;border-radius:50%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:radial-gradient(circle,#171e2b 40%,#090c13 72%);border:5px solid #252e3d;box-shadow:0 0 35px #00d9ff18,inset 0 0 35px #000}
+.speed{font-size:104px;font-weight:700;letter-spacing:-7px;line-height:1}
+.unit{font-size:16px;color:#aab4c5;letter-spacing:3px;margin-top:8px}
+.label{font-size:12px;color:#7e899b;letter-spacing:3px;margin-top:15px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:25px auto;max-width:440px}
+.card{background:linear-gradient(145deg,#171d28,#10141d);border:1px solid #283142;border-radius:19px;padding:18px 10px}
+.value{font-size:27px;font-weight:650;font-variant-numeric:tabular-nums}
+.name{font-size:11px;color:#929bad;letter-spacing:1.5px;margin-top:7px}
+button{border:0;border-radius:17px;padding:18px 25px;font-size:16px;font-weight:650;width:100%;max-width:440px;margin:7px auto;color:#071018;background:linear-gradient(110deg,#48e5ff,#80aaff)}
+button.stop{background:#242c3a;color:#fff}
+.info{font-size:12px;color:#8993a5;margin:18px}
+footer{font-size:11px;color:#667185;padding:15px}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">VELO <span style="color:#50dfff">SPEED</span></div>
+<div class="status" id="status">GPS BEREIT</div>
+</header>
+<main>
+<div class="speedbox">
+<div class="speed" id="speed">0</div>
+<div class="unit">KM/H</div>
+<div class="label">LIVE SPEED</div>
+</div>
+<div class="grid">
+<div class="card"><div class="value" id="distance">0.00</div><div class="name">DISTANZ · KM</div></div>
+<div class="card"><div class="value" id="avg">0.0</div><div class="name">DURCHSCHNITT · KM/H</div></div>
+<div class="card"><div class="value" id="max">0.0</div><div class="name">MAXIMUM · KM/H</div></div>
+<div class="card"><div class="value" id="time">00:00</div><div class="name">FAHRZEIT</div></div>
+<div class="card"><div class="value" id="alt">—</div><div class="name">HÖHE · M</div></div>
+<div class="card"><div class="value" id="accuracy">—</div><div class="name">GPS-GENAUIGKEIT · M</div></div>
+<div class="card"><div class="value" id="heading">—</div><div class="name">RICHTUNG</div></div>
+<div class="card"><div class="value" id="points">0</div><div class="name">GPS-PUNKTE</div></div>
+</div>
+<button id="start" onclick="startRide()">FAHRT STARTEN</button>
+<button class="stop" onclick="stopRide()">FAHRT BEENDEN</button>
+<button class="stop" onclick="exportGPX()">GPX-STRECKE EXPORTIEREN</button>
+<div class="info" id="message">Für GPS bitte Standortzugriff erlauben.</div>
+</main>
+<footer>VELO SPEED · GPS CYCLING COMPUTER</footer>
+<script>
+let watch=null,started=0,elapsed=0,timer=null,last=null;
+let distance=0,maxSpeed=0,speedSamples=[],points=[];
+const $=id=>document.getElementById(id);
+function show(id,value){$(id).textContent=value}
+function startRide(){
+ if(!navigator.geolocation){show("message","GPS wird von diesem Browser nicht unterstützt.");return}
+ if(watch!==null)return;
+ started=Date.now()-elapsed*1000;
+ timer=setInterval(()=>{elapsed=Math.floor((Date.now()-started)/1000);show("time",formatTime(elapsed))},1000);
+ show("status","GPS SUCHT…");show("message","Warte auf ein genaues GPS-Signal…");
+ watch=navigator.geolocation.watchPosition(pos=>{
+  const c=pos.coords,now=Date.now();
+  show("accuracy",Math.round(c.accuracy));
+  if(c.altitude!==null)show("alt",Math.round(c.altitude));
+  if(c.heading!==null)show("heading",Math.round(c.heading)+"°");
+  let raw=c.speed===null?0:c.speed*3.6;
+  if(last){
+   const dt=(now-last.t)/1000;
+   const d=distanceBetween(last.lat,last.lon,c.latitude,c.longitude);
+   if(dt>0&&dt<30&&c.accuracy<40&&d<200){
+    distance+=d/1000;show("distance",distance.toFixed(2));
+   }
+  }
+  if(c.accuracy<40){
+   speedSamples.push(raw);
+   if(speedSamples.length>4)speedSamples.shift();
+   const filtered=speedSamples.reduce((a,b)=>a+b,0)/speedSamples.length;
+   show("speed",Math.round(filtered));
+   maxSpeed=Math.max(maxSpeed,filtered);show("max",maxSpeed.toFixed(1));
+   const avg=elapsed>0?distance/(elapsed/3600):0;show("avg",avg.toFixed(1));
+   points.push({lat:c.latitude,lon:c.longitude,alt:c.altitude||0,time:new Date(now).toISOString()});
+   show("points",points.length);
+  }
+  last={lat:c.latitude,lon:c.longitude,t:now};
+  show("status","GPS AKTIV");show("message","GPS-Genauigkeit: ±"+Math.round(c.accuracy)+" m");
+ },err=>{show("status","GPS-FEHLER");show("message",err.message)}, {enableHighAccuracy:true,maximumAge:1000,timeout:15000});
+}
+function stopRide(){
+ if(watch!==null)navigator.geolocation.clearWatch(watch);
+ watch=null;clearInterval(timer);timer=null;
+ show("status","PAUSIERT");show("message","Fahrt beendet oder pausiert.");
+}
+function formatTime(s){return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,"0")).join(":")}
+function distanceBetween(a,b,c,d){
+ const r=6371000,rad=x=>x*Math.PI/180;
+ const x=rad(c-a),y=rad(d-b);
+ const h=Math.sin(x/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(y/2)**2;
+ return 2*r*Math.asin(Math.sqrt(h));
+}
+function exportGPX(){
+ if(!points.length){show("message","Noch keine Streckendaten vorhanden.");return}
+ const body=points.map(p=>`<trkpt lat="${p.lat}" lon="${p.lon}"><ele>${p.alt}</ele><time>${p.time}</time></trkpt>`).join("");
+ const xml=`<?xml version="1.0"?><gpx version="1.1" creator="VELO SPEED" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>VELO SPEED Fahrt</name><trkseg>${body}</trkseg></trk></gpx>`;
+ const a=document.createElement("a"),url=URL.createObjectURL(new Blob([xml],{type:"application/gpx+xml"}));
+ a.href=url;a.download="velo-speed.gpx";a.click();URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
